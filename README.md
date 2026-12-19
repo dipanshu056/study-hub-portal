@@ -3,7 +3,8 @@
 An all-in-one, mobile-friendly student learning and online assessment portal built with **React**, **Tailwind CSS**, **Google Apps Script**, and **Google Sheets**. Designed for students from **Class 6th to Class 10th** to access chapter-wise notes, sample papers, video lectures, and live timed MCQ exams.
 
 🌐 **Live Portal:** [Click Here to Open Live Website](https://study-hub-portal.vercel.app)  
-*(Replace the link above with your exact Vercel URL)*
+
+
 
 ---
 
