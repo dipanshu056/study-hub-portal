@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from "react";
 import {
-  GraduationCap, RefreshCw, ShieldCheck, ArrowLeft, FlaskConical,
+  RefreshCw, ShieldCheck, ArrowLeft, FlaskConical,
   Calculator, Globe, BookOpen, Languages, ChevronRight, Clock,
   CheckCircle2, Download, Sparkles, Lock, UserX, Settings, KeyRound,
-  FileText, ClipboardList, UserCheck, ArrowRight, Layers, Trophy,
-  PlayCircle, Bell, XCircle, Search
+  FileText, ClipboardList, ArrowRight, Layers, Trophy,
+  PlayCircle, Bell, XCircle, Search, Sun, Moon, Timer, Printer, UserCheck
 } from "lucide-react";
 
 // Paste your Google Apps Script Web App URL here:
@@ -66,14 +66,38 @@ const SUBJECTS = [
   }
 ];
 
-function getPlayCircleId(url) {
+const getSubjectBadge = (subject = "") => {
+  const s = subject.toLowerCase();
+  if (s.includes("sci")) return "bg-emerald-100 text-emerald-800 border-emerald-200";
+  if (s.includes("math")) return "bg-indigo-100 text-indigo-800 border-indigo-200";
+  if (s.includes("social") || s.includes("sst")) return "bg-amber-100 text-amber-800 border-amber-200";
+  if (s.includes("eng")) return "bg-sky-100 text-sky-800 border-sky-200";
+  if (s.includes("hin")) return "bg-rose-100 text-rose-800 border-rose-200";
+  return "bg-slate-100 text-slate-800 border-slate-200";
+};
+
+function getPlayCircleEmbedUrl(url) {
   if (!url) return null;
-  const regExp = /(?:PlayCircle\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
-  const match = String(url).match(regExp);
-  return match ? match[1] : null;
+  const cleanUrl = String(url).trim();
+  if (cleanUrl.includes("/embed/") || cleanUrl.includes("/videos/embed/")) return cleanUrl;
+
+  const watchMatch = cleanUrl.match(/^(https?:\/\/[^/]+)\/(?:videos\/watch|watch|w)\/([a-zA-Z0-9_-]+)/);
+  if (watchMatch) {
+    return `${watchMatch[1]}/videos/embed/${watchMatch[2]}`;
+  }
+  return cleanUrl.startsWith("http") ? cleanUrl : null;
+}
+
+function formatDuration(totalSeconds) {
+  const secs = Math.max(0, Number(totalSeconds) || 0);
+  const mins = Math.floor(secs / 60);
+  const remSecs = secs % 60;
+  return `${String(mins).padStart(2, "0")}m ${String(remSecs).padStart(2, "0")}s`;
 }
 
 export default function App() {
+  const [darkMode, setDarkMode] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [appData, setAppData] = useState({
     materials: [],
     tests: [],
@@ -81,36 +105,37 @@ export default function App() {
     results: [],
     blocked: [],
     settings: {
-      Portal_Name: "Dipanshu's Study Hub",
-      Portal_Subtitle: "Class-Wise Notes • Video Lessons • Online Tests",
+      Portal_Name: "SKPS Study Hub",
+      Portal_Subtitle: "Sunder Kiran Public School • Class 6th – 10th",
       Notice_Text: "",
       Single_Attempt: "Yes"
     }
   });
   const [loading, setLoading] = useState(false);
 
-  // Student Profile State
-  const [studentName, setStudentName] = useState("");
-  const [studentClass, setStudentClass] = useState("Class 10");
-  const [isStudentReady, setIsStudentReady] = useState(false);
+  // Student Profile State (Auto-saved in localStorage)
+  const [studentName, setStudentName] = useState(() => localStorage.getItem("skps_student_name") || "");
+  const [studentClass, setStudentClass] = useState(() => localStorage.getItem("skps_student_class") || "Class 10");
+  const [classRoll, setClassRoll] = useState(() => localStorage.getItem("skps_student_roll") || "");
+  const [isStudentReady, setIsStudentReady] = useState(() => Boolean(localStorage.getItem("skps_student_name")));
 
   // Navigation States
-  const [view, setView] = useState("onboarding"); // onboarding | home | subject | test-intro | exam | result | my-scores | admin
+  const [view, setView] = useState(() => (localStorage.getItem("skps_student_name") ? "home" : "onboarding"));
   const [selectedSubject, setSelectedSubject] = useState("Science");
-  const [subTab, setSubTab] = useState("Notes"); // Notes | Sample Paper | Video | Tests
+  const [subTab, setSubTab] = useState("Notes");
 
   // Score Lookup & Leaderboard States
-  const [lookupRoll, setLookupRoll] = useState("");
+  const [lookupRoll, setLookupRoll] = useState(() => localStorage.getItem("skps_student_roll") || "");
   const [leaderboardTest, setLeaderboardTest] = useState(null);
 
-  // Exam States
+  // Exam States (Includes Countdown + Live Elapsed Stopwatch + Question Palette)
   const [activeTest, setActiveTest] = useState(null);
   const [activeQuestions, setActiveQuestions] = useState([]);
-  const [classRoll, setClassRoll] = useState("");
   const [enteredTestCode, setEnteredTestCode] = useState("");
   const [answers, setAnswers] = useState({});
   const [timeLeft, setTimeLeft] = useState(0);
-  const [lastScore, setLastScore] = useState({ score: 0, total: 0 });
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [lastScore, setLastScore] = useState({ score: 0, total: 0, timeTaken: "00m 00s" });
   const [submitting, setSubmitting] = useState(false);
 
   // Admin States
@@ -146,8 +171,8 @@ export default function App() {
   const [blkReason, setBlkReason] = useState("");
 
   // Settings Form States
-  const [setPortalName, setSetPortalName] = useState("Dipanshu's Study Hub");
-  const [setPortalSub, setSetPortalSub] = useState("Class-Wise Notes • Video Lessons • Online Tests");
+  const [setPortalName, setSetPortalName] = useState("SKPS Study Hub");
+  const [setPortalSub, setSetPortalSub] = useState("Sunder Kiran Public School • Class 6th – 10th");
   const [setNoticeText, setSetNoticeText] = useState("");
   const [setSingleAttempt, setSetSingleAttempt] = useState("Yes");
   const [newAdminPin, setNewAdminPin] = useState("");
@@ -156,8 +181,18 @@ export default function App() {
     fetchAllData();
   }, []);
 
+  // Live Elapsed Stopwatch
   useEffect(() => {
-    if (view !== "exam" || !activeTest || Number(activeTest.Timer_Minutes) <= 0) return;
+    if (view !== "exam" || !activeTest || submitting) return;
+    const stopwatch = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(stopwatch);
+  }, [view, activeTest, submitting]);
+
+  // Countdown Timer
+  useEffect(() => {
+    if (view !== "exam" || !activeTest || Number(activeTest.Timer_Minutes) <= 0 || submitting) return;
     if (timeLeft <= 0) {
       alert("Time is up! Your test is being submitted automatically.");
       submitExam();
@@ -165,7 +200,7 @@ export default function App() {
     }
     const timer = setInterval(() => setTimeLeft((prev) => prev - 1), 1000);
     return () => clearInterval(timer);
-  }, [view, timeLeft]);
+  }, [view, timeLeft, submitting]);
 
   const fetchAllData = async () => {
     if (!SCRIPT_URL || SCRIPT_URL.includes("PASTE_YOUR")) return;
@@ -175,10 +210,12 @@ export default function App() {
       const json = await res.json();
       if (json.status === "success") {
         const pName =
-          !json.settings?.Portal_Name || json.settings.Portal_Name === "Study & Exam Portal"
-            ? "Dipanshu's Study Hub"
+          !json.settings?.Portal_Name ||
+          json.settings.Portal_Name === "Study & Exam Portal" ||
+          json.settings.Portal_Name === "Dipanshu's Study Hub"
+            ? "SKPS Study Hub"
             : json.settings.Portal_Name;
-        const pSub = json.settings?.Portal_Subtitle || "Class-Wise Notes • Video Lessons • Online Tests";
+        const pSub = json.settings?.Portal_Subtitle || "Sunder Kiran Public School • Class 6th – 10th";
         const nText = json.settings?.Notice_Text || "";
         const sAttempt = json.settings?.Single_Attempt || "Yes";
 
@@ -208,6 +245,12 @@ export default function App() {
       alert("Please enter your Full Name to continue.");
       return;
     }
+    localStorage.setItem("skps_student_name", studentName.trim());
+    localStorage.setItem("skps_student_class", studentClass);
+    if (classRoll.trim()) {
+      localStorage.setItem("skps_student_roll", classRoll.trim());
+      setLookupRoll(classRoll.trim());
+    }
     setIsStudentReady(true);
     setView("home");
   };
@@ -215,6 +258,7 @@ export default function App() {
   const openSubject = (subId) => {
     setSelectedSubject(subId);
     setSubTab("Notes");
+    setSearchQuery("");
     setView("subject");
   };
 
@@ -240,7 +284,9 @@ export default function App() {
       return;
     }
 
-    // 1. Check Blocklist
+    localStorage.setItem("skps_student_name", cleanName);
+    localStorage.setItem("skps_student_roll", cleanRoll);
+
     const isBlocked = (appData.blocked || []).some((b) => {
       const bName = String(b.Student_Name || "").trim().toLowerCase();
       const bRoll = String(b.Class_Roll || "").trim().toLowerCase();
@@ -255,7 +301,6 @@ export default function App() {
       return;
     }
 
-    // 2. Check One-Attempt Lock
     if (appData.settings?.Single_Attempt === "Yes") {
       const alreadyAttempted = (appData.results || []).some(
         (r) =>
@@ -269,7 +314,6 @@ export default function App() {
       }
     }
 
-    // 3. Check Test Access Code
     const requiredCode = String(activeTest.Access_Code || "").trim();
     if (requiredCode !== "") {
       if (enteredTestCode.trim() !== requiredCode) {
@@ -280,6 +324,7 @@ export default function App() {
 
     const mins = Number(activeTest.Timer_Minutes);
     if (mins > 0) setTimeLeft(mins * 60);
+    setElapsedSeconds(0);
     setView("exam");
   };
 
@@ -293,6 +338,8 @@ export default function App() {
       }
     });
 
+    const formattedTimeTaken = formatDuration(elapsedSeconds);
+
     try {
       const res = await fetch(SCRIPT_URL, {
         method: "POST",
@@ -304,7 +351,8 @@ export default function App() {
           subject: activeTest.Subject,
           testName: activeTest.Test_Name,
           score,
-          totalMarks: activeQuestions.length
+          totalMarks: activeQuestions.length,
+          timeTaken: formattedTimeTaken
         })
       });
       const json = await res.json();
@@ -313,7 +361,7 @@ export default function App() {
         setView("home");
         return;
       }
-      setLastScore({ score, total: activeQuestions.length });
+      setLastScore({ score, total: activeQuestions.length, timeTaken: formattedTimeTaken });
       setLookupRoll(classRoll.trim());
       setView("result");
       fetchAllData();
@@ -321,6 +369,15 @@ export default function App() {
       alert("Error saving result. Please check your internet connection.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openAdminLogin = () => {
+    if (adminPin) {
+      setView("admin");
+    } else {
+      setPinInput("");
+      setShowPinModal(true);
     }
   };
 
@@ -510,8 +567,8 @@ export default function App() {
         body: JSON.stringify({
           action: "update_settings",
           pin: adminPin,
-          portalName: setPortalName.trim() || "Dipanshu's Study Hub",
-          portalSubtitle: setPortalSub.trim() || "Class-Wise Notes • Video Lessons • Online Tests",
+          portalName: setPortalName.trim() || "SKPS Study Hub",
+          portalSubtitle: setPortalSub.trim() || "Sunder Kiran Public School • Class 6th – 10th",
           noticeText: setNoticeText.trim(),
           singleAttempt: setSingleAttempt,
           newPin: newAdminPin.trim()
@@ -535,7 +592,7 @@ export default function App() {
 
   const exportCSV = () => {
     if (appData.results.length === 0) return alert("No results available to download.");
-    const headers = ["Timestamp", "Student_Name", "Class", "Class_Roll", "Subject", "Test_Name", "Score", "Total_Marks"];
+    const headers = ["Timestamp", "Student_Name", "Class", "Class_Roll", "Subject", "Test_Name", "Score", "Total_Marks", "Time_Taken"];
     const rows = [headers.join(",")];
     appData.results.forEach((r) => {
       rows.push(headers.map((h) => `"${String(r[h] || "").replace(/"/g, '""')}"`).join(","));
@@ -547,8 +604,8 @@ export default function App() {
     a.click();
   };
 
-  const portalTitle = appData.settings?.Portal_Name || "Dipanshu's Study Hub";
-  const portalSubtitle = appData.settings?.Portal_Subtitle || "Class-Wise Notes • Video Lessons • Online Tests";
+  const portalTitle = appData.settings?.Portal_Name || "SKPS Study Hub";
+  const portalSubtitle = appData.settings?.Portal_Subtitle || "Sunder Kiran Public School • Class 6th – 10th";
   const noticeText = appData.settings?.Notice_Text || "";
 
   const getTestLeaderboard = (test) => {
@@ -562,72 +619,103 @@ export default function App() {
       .slice(0, 5);
   };
 
+  const classLiveTests = appData.tests.filter(
+    (t) => t.Status === "Live" && (!t.Class || t.Class === studentClass)
+  );
+  const classLiveNotes = appData.materials.filter(
+    (m) => m.Status === "Live" && m.Type !== "Video" && (!m.Class || m.Class === studentClass)
+  );
+  const classLiveVideos = appData.materials.filter(
+    (m) => m.Status === "Live" && m.Type === "Video" && (!m.Class || m.Class === studentClass)
+  );
+
+  // Recent items for Home Dashboard
+  const recentClassMaterials = appData.materials
+    .filter((m) => m.Status === "Live" && (!m.Class || m.Class === studentClass))
+    .slice(-3)
+    .reverse();
+
+  const cardBg = darkMode
+    ? "bg-slate-900 border-slate-800 text-slate-100"
+    : "bg-white border-slate-200/90 text-slate-800";
+  const inputBg = darkMode
+    ? "bg-slate-800 border-slate-700 text-white placeholder-slate-400"
+    : "bg-white border-slate-300 text-slate-900 placeholder-slate-400";
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-indigo-50/40 to-blue-50/50 text-slate-800 flex flex-col font-sans">
-      {/* DARK-ACCENT GLASS NAVBAR */}
-      <header className="bg-slate-900/95 backdrop-blur-md text-white border-b border-slate-800 sticky top-0 z-30 shadow-md">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+    <div
+      className={`min-h-screen flex flex-col font-sans transition-colors duration-300 ${
+        darkMode
+          ? "bg-slate-950 text-slate-100"
+          : "bg-gradient-to-br from-slate-50 via-blue-50/40 to-amber-50/30 text-slate-800"
+      }`}
+    >
+      {/* ROYAL BLUE + GOLD SCHOOL HEADER WITH SKPS CREST LOGO */}
+      <header className="sticky top-0 z-40 bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 text-white shadow-lg border-b-2 border-amber-400 print:hidden">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div
             onClick={() => setView(isStudentReady ? "home" : "onboarding")}
             className="flex items-center gap-3 cursor-pointer group"
           >
-            <div className="bg-gradient-to-tr from-indigo-500 to-cyan-400 text-slate-950 p-2 rounded-xl shadow-sm group-hover:scale-105 transition">
-              <GraduationCap className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-amber-500 text-blue-950 flex flex-col items-center justify-center shadow-md ring-2 ring-amber-300/60 shrink-0 group-hover:scale-105 transition">
+              <span className="font-black text-sm leading-none tracking-tighter">SKPS</span>
+              <span className="text-[7px] font-extrabold uppercase tracking-widest mt-0.5">KHANPUR</span>
             </div>
             <div>
-              <h1 className="font-bold text-base sm:text-lg leading-tight tracking-tight text-white">
-                {portalTitle}
-              </h1>
-              <p className="text-[11px] text-slate-400 hidden sm:block">
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white">
+                  {portalTitle}
+                </h1>
+                <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                  Digital Portal
+                </span>
+              </div>
+              <p className="text-xs text-blue-200 font-medium">
                 {portalSubtitle}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            {isStudentReady && view !== "admin" && (
-              <>
-                <button
-                  onClick={() => setView("my-scores")}
-                  className="flex items-center gap-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-xs font-semibold px-3 py-1.5 rounded-full text-amber-300 transition"
-                >
-                  <Trophy className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline">My Results</span>
-                </button>
-                <button
-                  onClick={() => setView("onboarding")}
-                  title="Change Name or Class"
-                  className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold px-3 py-1.5 rounded-full text-cyan-300 transition"
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span className="max-w-[75px] sm:max-w-none truncate">{studentName}</span>
-                  <span className="bg-indigo-600 text-white px-2 py-0.5 rounded-full text-[10px]">{studentClass}</span>
-                </button>
-              </>
-            )}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setDarkMode(!darkMode)}
+              title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 border border-white/10 transition"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
             <button
               onClick={fetchAllData}
-              title="Refresh Data"
-              className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition"
+              title="Refresh Data from Sheet"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 transition"
             >
-              <RefreshCw className={`w-4 h-4 sm:w-5 sm:h-5 ${loading ? "animate-spin text-cyan-400" : ""}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-amber-300" : ""}`} />
             </button>
 
-            <button
-              onClick={() => (adminPin ? setView("admin") : setShowPinModal(true))}
-              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2 rounded-xl transition shadow-sm"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span className="hidden sm:inline">Admin</span>
-            </button>
+            {view === "admin" ? (
+              <button
+                onClick={() => setView(isStudentReady ? "home" : "onboarding")}
+                className="px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-blue-950 font-extrabold text-xs sm:text-sm shadow transition"
+              >
+                Student View
+              </button>
+            ) : (
+              <button
+                onClick={openAdminLogin}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-blue-950 font-extrabold text-xs sm:text-sm shadow-md transition"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Admin Panel</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
       {/* LIVE NOTICE BOARD STRIP */}
       {noticeText && (
-        <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 text-slate-950 text-xs sm:text-sm py-2 px-4 font-semibold shadow-sm">
+        <div className="bg-gradient-to-r from-amber-400 via-amber-500 to-orange-400 text-blue-950 text-xs sm:text-sm py-2 px-4 font-bold shadow-sm print:hidden">
           <div className="max-w-6xl mx-auto flex items-center justify-center gap-2 text-center">
             <Bell className="w-4 h-4 shrink-0 animate-bounce" />
             <span>{noticeText}</span>
@@ -636,48 +724,129 @@ export default function App() {
       )}
 
       {loading && (
-        <div className="bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600 text-white text-xs py-1.5 text-center font-medium">
+        <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-amber-500 text-white text-xs py-1.5 text-center font-semibold print:hidden">
           Syncing latest notes, videos & online tests...
         </div>
       )}
 
       {/* MAIN CONTENT */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 sm:py-10">
-        {/* VIEW 0: STUDENT ONBOARDING */}
+        {/* VIEW 0: 2-COLUMN SPLIT HERO STUDENT ONBOARDING */}
         {view === "onboarding" && (
-          <div className="max-w-2xl mx-auto">
-            <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 sm:p-10 shadow-xl border border-slate-800 relative overflow-hidden">
-              <div className="relative z-10">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider bg-indigo-500/20 text-cyan-300 border border-indigo-400/30 px-3 py-1 rounded-full mb-4">
-                  <Sparkles className="w-3.5 h-3.5" /> Welcome Student
-                </span>
-                <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-                  Welcome to <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-indigo-300">{portalTitle}</span>
-                </h2>
-                <p className="text-slate-300 text-sm sm:text-base mt-2">
-                  Enter your name and select your class below to unlock your personalized study notes, video lectures, and online tests.
-                </p>
+          <div className="bg-gradient-to-br from-blue-950 via-slate-900 to-indigo-950 text-white rounded-3xl p-6 sm:p-10 shadow-2xl border border-blue-800/70 relative overflow-hidden">
+            <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              {/* LEFT COLUMN: SCHOOL IDENTITY, HIGHLIGHTS & STATS */}
+              <div className="lg:col-span-6 space-y-6">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/30 px-3 py-1 rounded-full">
+                    <Sparkles className="w-3.5 h-3.5" /> Sunder Kiran Public School
+                  </span>
+                </div>
 
-                <div className="mt-7 space-y-5 bg-white/5 backdrop-blur-md border border-white/10 p-5 sm:p-6 rounded-2xl">
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                      1. Enter Your Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      value={studentName}
-                      onChange={(e) => setStudentName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && enterStudentPortal()}
-                      placeholder="e.g. Aarav Verma"
-                      className="w-full px-4 py-3 rounded-xl bg-slate-900/90 border border-slate-700 text-white placeholder-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/30 outline-none text-sm sm:text-base"
-                    />
+                <div>
+                  <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight">
+                    Smart Learning &{" "}
+                    <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-200 to-cyan-300">
+                      Online Exam Hub
+                    </span>
+                  </h2>
+                  <p className="text-blue-100/80 text-sm sm:text-base mt-3 leading-relaxed">
+                    Access chapter-wise revision notes, sample papers, PlayCircle video lectures, and timed MCQ mock tests—all in one place for Classes 6th to 10th.
+                  </p>
+                </div>
+
+                {/* Feature Highlights */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                    <FileText className="w-5 h-5 text-emerald-300 mb-1.5" />
+                    <div className="text-xs font-bold text-white">PDF Notes</div>
+                    <div className="text-[11px] text-blue-200/70 mt-0.5">Chapter summaries</div>
+                  </div>
+                  <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                    <PlayCircle className="w-5 h-5 text-cyan-300 mb-1.5" />
+                    <div className="text-xs font-bold text-white">Video Lessons</div>
+                    <div className="text-[11px] text-blue-200/70 mt-0.5">PlayCircle lectures</div>
+                  </div>
+                  <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                    <Trophy className="w-5 h-5 text-amber-300 mb-1.5" />
+                    <div className="text-xs font-bold text-white">Live Ranking</div>
+                    <div className="text-[11px] text-blue-200/70 mt-0.5">Instant scorecards</div>
+                  </div>
+                </div>
+
+                {/* Quick Resume Banner if previous session exists */}
+                {studentName && (
+                  <div className="bg-emerald-500/15 border border-emerald-400/30 rounded-2xl p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-400/20 text-emerald-300 flex items-center justify-center shrink-0">
+                        <UserCheck className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs text-emerald-200">Saved Student Profile</p>
+                        <p className="text-sm font-bold text-white">
+                          {studentName} • {studentClass} {classRoll ? `(${classRoll})` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={enterStudentPortal}
+                      className="shrink-0 bg-emerald-400 hover:bg-emerald-300 text-blue-950 font-extrabold text-xs px-4 py-2 rounded-xl transition"
+                    >
+                      Resume →
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* RIGHT COLUMN: GLASSMORPHISM STUDENT LOGIN CARD */}
+              <div className="lg:col-span-6">
+                <div className="bg-white/10 backdrop-blur-xl border border-white/15 p-6 sm:p-7 rounded-3xl shadow-xl space-y-5">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <h3 className="text-base sm:text-lg font-extrabold text-white">Student Portal Entry</h3>
+                    <button
+                      type="button"
+                      onClick={openAdminLogin}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-amber-300 hover:text-amber-200"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" /> Teacher Login
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-blue-200 mb-1.5">
+                        Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        value={studentName}
+                        onChange={(e) => setStudentName(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && enterStudentPortal()}
+                        placeholder="e.g. Aarav Verma"
+                        className="w-full px-4 py-3 rounded-xl bg-slate-900/90 border border-blue-800 text-white placeholder-slate-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 outline-none text-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-blue-200 mb-1.5">
+                        Roll No.
+                      </label>
+                      <input
+                        type="text"
+                        value={classRoll}
+                        onChange={(e) => setClassRoll(e.target.value)}
+                        placeholder="e.g. 14"
+                        className="w-full px-3.5 py-3 rounded-xl bg-slate-900/90 border border-blue-800 text-white placeholder-slate-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/30 outline-none text-sm"
+                      />
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2.5">
-                      2. Select Your Class *
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-blue-200 mb-2">
+                      Select Your Class *
                     </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                       {CLASSES.map((cls) => {
                         const selected = studentClass === cls.id;
                         return (
@@ -687,8 +856,8 @@ export default function App() {
                             onClick={() => setStudentClass(cls.id)}
                             className={`p-3 rounded-xl border text-left transition-all ${
                               selected
-                                ? `bg-gradient-to-br ${cls.color} border-transparent text-white shadow-lg scale-[1.03]`
-                                : "bg-slate-900/70 border-slate-700/80 text-slate-300 hover:border-slate-500"
+                                ? `bg-gradient-to-br ${cls.color} border-amber-300 text-white shadow-lg scale-[1.02]`
+                                : "bg-slate-900/70 border-slate-700/80 text-slate-300 hover:border-amber-400/50"
                             }`}
                           >
                             <div className="font-bold text-sm">{cls.label}</div>
@@ -703,56 +872,75 @@ export default function App() {
 
                   <button
                     onClick={enterStudentPortal}
-                    className="w-full bg-gradient-to-r from-cyan-400 to-indigo-500 hover:from-cyan-300 hover:to-indigo-400 text-slate-950 font-extrabold py-3.5 rounded-xl transition shadow-lg flex items-center justify-center gap-2 text-sm sm:text-base"
+                    className="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-blue-950 font-extrabold py-3.5 rounded-xl transition shadow-lg flex items-center justify-center gap-2 text-sm sm:text-base"
                   >
-                    <span>Continue to {studentClass} Dashboard</span>
+                    <span>Enter {studentClass} Dashboard</span>
                     <ArrowRight className="w-5 h-5" />
                   </button>
                 </div>
               </div>
-              <div className="absolute -right-16 -top-16 w-64 h-64 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-              <div className="absolute -left-16 -bottom-16 w-64 h-64 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
             </div>
+
+            <div className="absolute -right-20 -top-20 w-72 h-72 bg-amber-400/15 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute -left-20 -bottom-20 w-72 h-72 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
           </div>
         )}
 
-        {/* VIEW 1: SUBJECT SELECTION (CLASS-FILTERED DASHBOARD) */}
+        {/* VIEW 1: SUBJECT SELECTION (CLASS-FILTERED DASHBOARD + HERO STATS + RECENT UPLOADS) */}
         {view === "home" && (
           <div>
-            <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-6 sm:p-8 mb-8 text-white shadow-lg border border-slate-800 relative overflow-hidden">
-              <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 rounded-3xl p-6 sm:p-8 mb-8 text-white shadow-lg border border-blue-800/70 relative overflow-hidden">
+              <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div>
-                  <div className="inline-flex items-center gap-2 text-xs font-semibold bg-white/10 text-cyan-300 px-3 py-1 rounded-full mb-3">
-                    <Layers className="w-3.5 h-3.5" /> {studentClass} Student Dashboard
+                  <div className="inline-flex items-center gap-2 text-xs font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30 px-3 py-1 rounded-full mb-3">
+                    <Layers className="w-3.5 h-3.5" /> {studentClass} {classRoll ? `• Roll ${classRoll}` : ""} • Sunder Kiran Public School
                   </div>
                   <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                    Hello, {studentName}! 👋
+                    Welcome back, <span className="text-amber-300">{studentName}</span>!
                   </h2>
-                  <p className="text-slate-300 text-sm sm:text-base mt-1.5 max-w-xl">
-                    Welcome to <strong className="text-white">{portalTitle}</strong>. Choose a subject below to view <strong className="text-cyan-300">{studentClass}</strong> notes, video lectures, sample papers, and online tests.
+                  <p className="text-blue-100/80 text-sm sm:text-base mt-1.5 max-w-xl">
+                    "Consistent practice today builds tomorrow's board topper." Select a subject below to begin.
                   </p>
+
+                  <div className="flex flex-wrap gap-2.5 mt-5">
+                    <button
+                      onClick={() => setView("my-scores")}
+                      className="bg-amber-400 hover:bg-amber-300 text-blue-950 text-xs font-extrabold px-4 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Trophy className="w-4 h-4" /> Check My Results
+                    </button>
+                    <button
+                      onClick={() => setView("onboarding")}
+                      className="bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold px-4 py-2.5 rounded-xl transition"
+                    >
+                      Change Student / Class
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2.5 self-start md:self-center">
-                  <button
-                    onClick={() => setView("my-scores")}
-                    className="bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold px-4 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Trophy className="w-4 h-4" /> Check My Results
-                  </button>
-                  <button
-                    onClick={() => setView("onboarding")}
-                    className="bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold px-4 py-2.5 rounded-xl transition"
-                  >
-                    Switch Class ({studentClass})
-                  </button>
+
+                <div className="grid grid-cols-3 gap-3 text-center shrink-0">
+                  <div className="bg-white/10 backdrop-blur-md border border-white/15 px-4 py-3.5 rounded-2xl">
+                    <div className="text-2xl font-black text-amber-300">{classLiveTests.length}</div>
+                    <div className="text-[11px] font-semibold text-blue-100 mt-0.5">Live Tests</div>
+                  </div>
+                  <div className="bg-white/10 backdrop-blur-md border border-white/15 px-4 py-3.5 rounded-2xl">
+                    <div className="text-2xl font-black text-emerald-300">{classLiveNotes.length}</div>
+                    <div className="text-[11px] font-semibold text-blue-100 mt-0.5">Notes/PDFs</div>
+                  </div>
+                  <div className="bg-white/10 backdrop-blur-md border border-white/15 px-4 py-3.5 rounded-2xl">
+                    <div className="text-2xl font-black text-cyan-300">{classLiveVideos.length}</div>
+                    <div className="text-[11px] font-semibold text-blue-100 mt-0.5">Lectures</div>
+                  </div>
                 </div>
               </div>
-              <div className="hidden md:block absolute -right-10 -bottom-12 w-56 h-56 bg-cyan-400/15 rounded-full blur-2xl pointer-events-none" />
+              <div className="hidden md:block absolute -right-10 -bottom-12 w-56 h-56 bg-amber-400/15 rounded-full blur-2xl pointer-events-none" />
             </div>
 
             <div className="mb-5 flex items-center justify-between">
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900">{studentClass} Subjects</h3>
-              <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full">
+              <h3 className={`text-lg sm:text-xl font-bold ${darkMode ? "text-white" : "text-slate-900"}`}>
+                {studentClass} Subjects
+              </h3>
+              <span className="text-xs font-bold text-blue-800 bg-amber-200/80 px-3 py-1 rounded-full">
                 5 Core Subjects
               </span>
             </div>
@@ -777,7 +965,7 @@ export default function App() {
                   <div
                     key={sub.id}
                     onClick={() => openSubject(sub.id)}
-                    className="bg-white border border-slate-200/90 hover:border-indigo-400 rounded-2xl overflow-hidden cursor-pointer transition-all duration-200 shadow-sm hover:shadow-xl hover:-translate-y-1 group"
+                    className={`${cardBg} border hover:border-amber-400 rounded-2xl overflow-hidden cursor-pointer transition-all duration-200 shadow-sm hover:shadow-xl hover:-translate-y-1 group`}
                   >
                     <div className={`h-2 w-full bg-gradient-to-r ${sub.gradient}`} />
                     <div className="p-6">
@@ -785,15 +973,15 @@ export default function App() {
                         <div className={`w-12 h-12 ${sub.lightBg} rounded-2xl flex items-center justify-center group-hover:scale-110 transition`}>
                           <Icon className="w-6 h-6" />
                         </div>
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
+                        <div className={`flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${getSubjectBadge(sub.id)}`}>
                           <span>{matCount} Items</span>
                           <span>•</span>
                           <span>{testCount} Tests</span>
                         </div>
                       </div>
-                      <h3 className="text-lg font-bold text-slate-900">{sub.name}</h3>
-                      <p className="text-sm text-slate-500 mt-0.5">{sub.subtitle}</p>
-                      <div className={`mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs font-bold ${sub.accentText}`}>
+                      <h3 className={`text-lg font-bold ${darkMode ? "text-white" : "text-slate-900"}`}>{sub.name}</h3>
+                      <p className={`text-sm mt-0.5 ${darkMode ? "text-slate-400" : "text-slate-500"}`}>{sub.subtitle}</p>
+                      <div className={`mt-5 pt-3.5 border-t ${darkMode ? "border-slate-800" : "border-slate-100"} flex items-center justify-between text-xs font-bold ${darkMode ? "text-amber-400" : sub.accentText}`}>
                         <span>Open {studentClass} Resources</span>
                         <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition" />
                       </div>
@@ -802,45 +990,98 @@ export default function App() {
                 );
               })}
             </div>
+
+            {/* RECENTLY ADDED FOR THIS CLASS */}
+            {recentClassMaterials.length > 0 && (
+              <div className="mt-10">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className={`text-base sm:text-lg font-bold flex items-center gap-2 ${darkMode ? "text-white" : "text-slate-900"}`}>
+                    <Sparkles className="w-4 h-4 text-amber-500" /> Recently Added for {studentClass}
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {recentClassMaterials.map((item) => (
+                    <div
+                      key={item.ID}
+                      onClick={() => {
+                        setSelectedSubject(item.Subject);
+                        setSubTab(item.Type === "Video" ? "Video" : item.Type);
+                        setView("subject");
+                      }}
+                      className={`${cardBg} border hover:border-amber-400 rounded-2xl p-4 cursor-pointer transition shadow-sm flex items-center justify-between gap-3`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${getSubjectBadge(item.Subject)}`}>
+                            {item.Subject}
+                          </span>
+                          <span className="text-[10px] font-semibold opacity-60">{item.Type}</span>
+                        </div>
+                        <h4 className="font-bold text-sm truncate mt-1.5">{item.Title}</h4>
+                      </div>
+                      <ChevronRight className="w-4 h-4 shrink-0 opacity-60" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* VIEW 2: SUBJECT RESOURCES (NOTES, SAMPLE PAPERS, PlayCircle VIDEOS, TESTS + LEADERBOARD) */}
+        {/* VIEW 2: SUBJECT RESOURCES */}
         {view === "subject" && (
           <div>
-            <button onClick={() => setView("home")} className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-indigo-600 mb-6">
+            <button
+              onClick={() => setView("home")}
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold mb-6 ${
+                darkMode ? "text-slate-300 hover:text-amber-400" : "text-slate-600 hover:text-blue-700"
+              }`}
+            >
               <ArrowLeft className="w-4 h-4" /> Back to {studentClass} Subjects
             </button>
 
-            <div className="bg-slate-900 text-white rounded-3xl p-6 mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-md">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-cyan-300 bg-white/10 px-2.5 py-1 rounded-lg">
-                    {studentClass}
-                  </span>
-                  <span className="text-xs text-slate-400">• {studentName}</span>
+            <div className="bg-gradient-to-r from-blue-950 via-slate-900 to-indigo-950 text-white rounded-3xl p-6 mb-6 shadow-md border border-blue-800/60">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-blue-950 bg-amber-400 px-2.5 py-0.5 rounded-lg">
+                      {studentClass}
+                    </span>
+                    <span className="text-xs text-blue-200">• {studentName}</span>
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold mt-2">
+                    {SUBJECTS.find((s) => s.id === selectedSubject)?.name}
+                  </h2>
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold mt-2">
-                  {SUBJECTS.find((s) => s.id === selectedSubject)?.name}
-                </h2>
+                <div className="flex flex-wrap bg-white/10 p-1 rounded-xl self-start lg:self-center gap-1">
+                  {[
+                    { id: "Notes", label: "Notes" },
+                    { id: "Sample Paper", label: "Sample Papers" },
+                    { id: "Video", label: "PlayCircle Lessons" },
+                    { id: "Tests", label: "Online Tests" }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setSubTab(tab.id)}
+                      className={`px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${
+                        subTab === tab.id ? "bg-amber-400 text-blue-950 shadow-sm" : "text-blue-100 hover:text-white"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex flex-wrap bg-slate-800 p-1 rounded-xl self-start lg:self-center gap-1">
-                {[
-                  { id: "Notes", label: "Notes" },
-                  { id: "Sample Paper", label: "Sample Papers" },
-                  { id: "Video", label: "Video Lessons" },
-                  { id: "Tests", label: "Online Tests" }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setSubTab(tab.id)}
-                    className={`px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
-                      subTab === tab.id ? "bg-indigo-600 text-white shadow-sm" : "text-slate-300 hover:text-white"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+
+              <div className="mt-4 relative">
+                <Search className="w-4 h-4 text-blue-300 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={`Search ${selectedSubject} ${subTab.toLowerCase()} by chapter or title...`}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-900/90 border border-blue-800 text-white placeholder-blue-300/60 focus:border-amber-400 outline-none"
+                />
               </div>
             </div>
 
@@ -853,26 +1094,29 @@ export default function App() {
                       m.Subject === selectedSubject &&
                       m.Type === subTab &&
                       m.Status === "Live" &&
-                      (!m.Class || m.Class === studentClass)
+                      (!m.Class || m.Class === studentClass) &&
+                      String(m.Title || "").toLowerCase().includes(searchQuery.toLowerCase())
                   );
                   if (items.length === 0) {
                     return (
-                      <div className="col-span-2 bg-white border border-slate-200 rounded-2xl p-10 text-center text-slate-500 shadow-sm">
-                        <FileText className="w-9 h-9 text-slate-300 mx-auto mb-2" />
-                        No {subTab.toLowerCase()}s uploaded for <strong>{studentClass} {selectedSubject}</strong> yet.
+                      <div className={`col-span-2 ${cardBg} border rounded-2xl p-10 text-center opacity-80 shadow-sm`}>
+                        <FileText className="w-9 h-9 opacity-40 mx-auto mb-2" />
+                        No {subTab.toLowerCase()}s found for <strong>{studentClass} {selectedSubject}</strong>.
                       </div>
                     );
                   }
                   return items.map((item) => (
-                    <div key={item.ID} className="bg-white border border-slate-200 hover:border-indigo-400 rounded-2xl p-5 flex items-center justify-between gap-4 transition shadow-sm">
+                    <div key={item.ID} className={`${cardBg} border hover:border-amber-400 rounded-2xl p-5 flex items-center justify-between gap-4 transition shadow-sm`}>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-md">{item.Type}</span>
-                          <span className="text-[11px] font-semibold text-slate-500">{item.Class || studentClass}</span>
+                          <span className={`text-xs font-bold px-2.5 py-0.5 rounded-md border ${getSubjectBadge(item.Subject)}`}>
+                            {item.Type}
+                          </span>
+                          <span className="text-[11px] font-semibold opacity-70">{item.Class || studentClass}</span>
                         </div>
-                        <h4 className="font-bold text-slate-900 mt-1.5">{item.Title}</h4>
+                        <h4 className="font-bold mt-1.5">{item.Title}</h4>
                       </div>
-                      <a href={item.Link} target="_blank" rel="noreferrer" className="shrink-0 bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition">
+                      <a href={item.Link} target="_blank" rel="noreferrer" className="shrink-0 bg-blue-900 hover:bg-amber-400 hover:text-blue-950 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">
                         Open PDF
                       </a>
                     </div>
@@ -881,7 +1125,7 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB CONTENT: PlayCircle VIDEO LESSONS */}
+            {/* TAB CONTENT: PLAYCIRCLE VIDEO LESSONS */}
             {subTab === "Video" && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {(() => {
@@ -890,45 +1134,46 @@ export default function App() {
                       m.Subject === selectedSubject &&
                       m.Type === "Video" &&
                       m.Status === "Live" &&
-                      (!m.Class || m.Class === studentClass)
+                      (!m.Class || m.Class === studentClass) &&
+                      String(m.Title || "").toLowerCase().includes(searchQuery.toLowerCase())
                   );
                   if (videos.length === 0) {
                     return (
-                      <div className="col-span-2 bg-white border border-slate-200 rounded-2xl p-10 text-center text-slate-500 shadow-sm">
-                        <PlayCircle className="w-10 h-10 text-rose-400 mx-auto mb-2" />
-                        No video lectures uploaded for <strong>{studentClass} {selectedSubject}</strong> yet.
+                      <div className={`col-span-2 ${cardBg} border rounded-2xl p-10 text-center opacity-80 shadow-sm`}>
+                        <PlayCircle className="w-10 h-10 text-indigo-400 mx-auto mb-2" />
+                        No PlayCircle lectures found for <strong>{studentClass} {selectedSubject}</strong>.
                       </div>
                     );
                   }
                   return videos.map((vid) => {
-                    const ytId = getPlayCircleId(vid.Link);
+                    const playCircleEmbed = getPlayCircleEmbedUrl(vid.Link);
                     return (
-                      <div key={vid.ID} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                        {ytId ? (
+                      <div key={vid.ID} className={`${cardBg} border rounded-2xl overflow-hidden shadow-sm`}>
+                        {playCircleEmbed ? (
                           <div className="aspect-video w-full bg-slate-950">
                             <iframe
                               className="w-full h-full"
-                              src={`https://www.PlayCircle.com/embed/${ytId}`}
+                              src={playCircleEmbed}
                               title={vid.Title}
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
                               allowFullScreen
                             />
                           </div>
                         ) : (
-                          <div className="p-6 bg-rose-50 text-center">
-                            <a href={vid.Link} target="_blank" rel="noreferrer" className="text-rose-600 font-bold underline">
-                              Watch Video on PlayCircle
+                          <div className="p-6 bg-indigo-500/10 text-center">
+                            <a href={vid.Link} target="_blank" rel="noreferrer" className="text-indigo-500 font-bold underline">
+                              Watch Lecture on PlayCircle
                             </a>
                           </div>
                         )}
                         <div className="p-4 flex items-center justify-between gap-2">
                           <div>
-                            <span className="text-[11px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded">PlayCircle Lesson</span>
-                            <h4 className="font-bold text-slate-900 mt-1">{vid.Title}</h4>
+                            <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded">PlayCircle Lesson</span>
+                            <h4 className="font-bold mt-1">{vid.Title}</h4>
                           </div>
                           <button
                             onClick={() => setSubTab("Tests")}
-                            className="shrink-0 text-xs font-bold text-indigo-600 hover:bg-indigo-50 px-3 py-2 rounded-lg transition"
+                            className="shrink-0 text-xs font-bold text-amber-600 hover:bg-amber-500/10 px-3 py-2 rounded-lg transition"
                           >
                             Take Quiz →
                           </button>
@@ -948,48 +1193,54 @@ export default function App() {
                     (t) =>
                       t.Subject === selectedSubject &&
                       t.Status === "Live" &&
-                      (!t.Class || t.Class === studentClass)
+                      (!t.Class || t.Class === studentClass) &&
+                      String(t.Test_Name || "").toLowerCase().includes(searchQuery.toLowerCase())
                   );
                   if (tests.length === 0) {
                     return (
-                      <div className="col-span-2 bg-white border border-slate-200 rounded-2xl p-10 text-center text-slate-500 shadow-sm">
-                        <ClipboardList className="w-9 h-9 text-slate-300 mx-auto mb-2" />
-                        No live online tests available for <strong>{studentClass} {selectedSubject}</strong> right now.
+                      <div className={`col-span-2 ${cardBg} border rounded-2xl p-10 text-center opacity-80 shadow-sm`}>
+                        <ClipboardList className="w-9 h-9 opacity-40 mx-auto mb-2" />
+                        No live online tests found for <strong>{studentClass} {selectedSubject}</strong>.
                       </div>
                     );
                   }
-                  return tests.map((test) => {
+                  return tests.map((test, idx) => {
                     const qCount = appData.questions.filter((q) => q.Test_ID === test.Test_ID).length;
                     const hasCode = String(test.Access_Code || "").trim() !== "";
                     return (
-                      <div key={test.Test_ID} className="bg-white border border-slate-200 hover:border-indigo-400 rounded-2xl p-5 flex flex-col justify-between gap-4 transition shadow-sm">
+                      <div key={test.Test_ID} className={`${cardBg} border hover:border-amber-400 rounded-2xl p-5 flex flex-col justify-between gap-4 transition shadow-sm`}>
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-md">
-                              {test.Class || studentClass} Test
+                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-md border ${getSubjectBadge(test.Subject)}`}>
+                              {test.Class || studentClass} • {test.Subject}
                             </span>
+                            {idx === 0 && (
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider bg-amber-400 text-blue-950 px-2 py-0.5 rounded-full">
+                                NEW
+                              </span>
+                            )}
                             {hasCode && (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
                                 <Lock className="w-3 h-3" /> Code Required
                               </span>
                             )}
                           </div>
-                          <h4 className="font-bold text-slate-900 text-lg mt-2">{test.Test_Name}</h4>
-                          <p className="text-xs text-slate-500 mt-1">
+                          <h4 className="font-bold text-lg mt-2">{test.Test_Name}</h4>
+                          <p className="text-xs opacity-70 mt-1">
                             {qCount} Questions • {Number(test.Timer_Minutes) > 0 ? `${test.Timer_Minutes} Mins` : "No Time Limit"}
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                        <div className={`flex items-center justify-between gap-2 pt-3 border-t ${darkMode ? "border-slate-800" : "border-slate-100"}`}>
                           <button
                             onClick={() => setLeaderboardTest(test)}
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 px-3 py-2 rounded-xl transition"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 bg-amber-100 hover:bg-amber-200 px-3 py-2 rounded-xl transition"
                           >
                             <Trophy className="w-3.5 h-3.5" /> Top 5 Rank
                           </button>
                           <button
                             onClick={() => prepareExam(test)}
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl transition shadow-sm"
+                            className="bg-blue-900 hover:bg-amber-400 hover:text-blue-950 text-white text-xs font-extrabold px-5 py-2.5 rounded-xl transition shadow-sm"
                           >
                             Start Test
                           </button>
@@ -1005,122 +1256,219 @@ export default function App() {
 
         {/* VIEW 3: TEST INTRO */}
         {view === "test-intro" && activeTest && (
-          <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-md">
-            <button onClick={() => setView("subject")} className="text-sm text-slate-500 hover:text-slate-800 mb-4 inline-flex items-center gap-1">
+          <div className={`max-w-md mx-auto ${cardBg} border rounded-3xl p-6 sm:p-8 shadow-md`}>
+            <button onClick={() => setView("subject")} className="text-sm opacity-70 hover:opacity-100 mb-4 inline-flex items-center gap-1">
               <ArrowLeft className="w-4 h-4" /> Go Back
             </button>
-            <span className="inline-block text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg mb-2">
+            <span className={`inline-block text-xs font-bold px-2.5 py-1 rounded-lg border mb-2 ${getSubjectBadge(activeTest.Subject)}`}>
               {studentClass} • {activeTest.Subject}
             </span>
-            <h3 className="text-xl font-bold text-slate-900">{activeTest.Test_Name}</h3>
-            <p className="text-sm text-slate-500 mt-1 mb-6">
+            <h3 className="text-xl font-bold">{activeTest.Test_Name}</h3>
+            <p className="text-sm opacity-70 mt-1 mb-6">
               Total Questions: {activeQuestions.length} • Duration: {Number(activeTest.Timer_Minutes) > 0 ? `${activeTest.Timer_Minutes} Minutes` : "No Time Limit"}
             </p>
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Student Name *</label>
-                <input type="text" value={studentName} onChange={(e) => setStudentName(e.target.value)} className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 bg-slate-50 font-medium" />
+                <label className="block text-xs font-semibold uppercase tracking-wider opacity-70 mb-1">Student Name *</label>
+                <input type="text" value={studentName} onChange={(e) => setStudentName(e.target.value)} className={`w-full px-3.5 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-amber-400 font-medium ${inputBg}`} />
               </div>
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Roll Number *</label>
-                <input type="text" value={classRoll} onChange={(e) => setClassRoll(e.target.value)} placeholder="e.g. Roll 14" className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" />
+                <label className="block text-xs font-semibold uppercase tracking-wider opacity-70 mb-1">Roll Number *</label>
+                <input type="text" value={classRoll} onChange={(e) => setClassRoll(e.target.value)} placeholder="e.g. Roll 14" className={`w-full px-3.5 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-amber-400 ${inputBg}`} />
               </div>
 
               {String(activeTest.Access_Code || "").trim() !== "" && (
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-amber-800 mb-1">Test Access Code *</label>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-amber-600 mb-1">Test Access Code *</label>
                   <input
                     type="text"
                     value={enteredTestCode}
                     onChange={(e) => setEnteredTestCode(e.target.value)}
                     placeholder="Enter code provided by teacher"
-                    className="w-full px-3.5 py-2.5 border border-amber-300 bg-amber-50/40 rounded-xl outline-none focus:ring-2 focus:ring-amber-500"
+                    className={`w-full px-3.5 py-2.5 border border-amber-400 rounded-xl outline-none focus:ring-2 focus:ring-amber-500 ${inputBg}`}
                   />
                 </div>
               )}
 
               {appData.settings?.Single_Attempt === "Yes" && (
-                <p className="text-[11px] text-slate-500 bg-slate-100 p-2.5 rounded-lg">
+                <p className={`text-[11px] p-2.5 rounded-lg ${darkMode ? "bg-slate-800 text-slate-300" : "bg-slate-100 text-slate-600"}`}>
                   Note: Only <strong>1 attempt</strong> is allowed per Roll Number for this test.
                 </p>
               )}
 
-              <button onClick={beginExam} className="w-full bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold py-3.5 rounded-xl transition shadow-md">
+              <button onClick={beginExam} className="w-full bg-gradient-to-r from-blue-900 to-indigo-900 hover:from-amber-400 hover:to-amber-500 text-white hover:text-blue-950 font-extrabold py-3.5 rounded-xl transition shadow-md">
                 Start Test Now
               </button>
             </div>
           </div>
         )}
 
-        {/* VIEW 4: LIVE EXAM */}
+        {/* VIEW 4: LIVE EXAM WITH STOPWATCH, COUNTDOWN & CBT QUESTION PALETTE */}
         {view === "exam" && activeTest && (
-          <div className="max-w-3xl mx-auto">
-            <div className="bg-slate-900 text-white rounded-2xl p-4 mb-6 flex items-center justify-between sticky top-20 z-20 shadow-lg">
+          <div className="max-w-5xl mx-auto">
+            {/* STICKY TOP BAR WITH STOPWATCH & COUNTDOWN */}
+            <div className="bg-gradient-to-r from-blue-950 to-indigo-950 text-white rounded-2xl p-4 mb-6 flex flex-wrap items-center justify-between gap-3 sticky top-20 z-20 shadow-lg border border-amber-400/40">
               <div>
                 <h3 className="font-bold text-sm sm:text-base">{activeTest.Test_Name}</h3>
-                <p className="text-xs text-slate-300">{studentName} • {studentClass} ({classRoll})</p>
+                <p className="text-xs text-blue-200">{studentName} • {studentClass} ({classRoll})</p>
               </div>
-              {Number(activeTest.Timer_Minutes) > 0 && (
-                <div className="flex items-center gap-2 bg-amber-500/20 text-amber-300 border border-amber-400/30 px-3.5 py-1.5 rounded-xl font-bold text-sm">
-                  <Clock className="w-4 h-4" />
-                  <span>{String(Math.floor(timeLeft / 60)).padStart(2, "0")}:{String(timeLeft % 60).padStart(2, "0")}</span>
+
+              <div className="flex items-center gap-2.5">
+                {/* Live Elapsed Stopwatch */}
+                <div className="flex items-center gap-1.5 bg-emerald-400/15 text-emerald-300 border border-emerald-400/30 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm" title="Time Elapsed">
+                  <Timer className="w-4 h-4" />
+                  <span>{String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:{String(elapsedSeconds % 60).padStart(2, "0")}</span>
                 </div>
-              )}
+
+                {/* Countdown Timer (if set) */}
+                {Number(activeTest.Timer_Minutes) > 0 && (
+                  <div className="flex items-center gap-1.5 bg-amber-400/20 text-amber-300 border border-amber-400/40 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm" title="Time Remaining">
+                    <Clock className="w-4 h-4" />
+                    <span>{String(Math.floor(timeLeft / 60)).padStart(2, "0")}:{String(timeLeft % 60).padStart(2, "0")}</span>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="space-y-5">
-              {activeQuestions.map((q, idx) => (
-                <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-                  <p className="font-bold text-slate-900 mb-3 text-sm sm:text-base">Q{idx + 1}. {q.Question}</p>
-                  <div className="space-y-2">
-                    {["A", "B", "C", "D"].map((opt) => (
-                      <label key={opt} className={`flex items-center gap-3 p-3 border rounded-xl cursor-pointer transition ${answers[idx] === opt ? "border-indigo-500 bg-indigo-50/60" : "border-slate-200 hover:bg-slate-50"}`}>
-                        <input
-                          type="radio"
-                          name={`q_${idx}`}
-                          checked={answers[idx] === opt}
-                          onChange={() => setAnswers({ ...answers, [idx]: opt })}
-                          className="w-4 h-4 text-indigo-600"
-                        />
-                        <span className="text-sm text-slate-700"><strong>{opt}.</strong> {q[`Option_${opt}`]}</span>
-                      </label>
-                    ))}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* QUESTIONS LIST */}
+              <div className="lg:col-span-8 space-y-5">
+                {activeQuestions.map((q, idx) => (
+                  <div id={`question-card-${idx}`} key={idx} className={`${cardBg} border rounded-2xl p-5 shadow-sm scroll-mt-40`}>
+                    <p className="font-bold mb-3 text-sm sm:text-base">Q{idx + 1}. {q.Question}</p>
+                    <div className="space-y-2">
+                      {["A", "B", "C", "D"].map((opt) => (
+                        <label
+                          key={opt}
+                          className={`flex items-center gap-3 p-3 border rounded-xl cursor-pointer transition ${
+                            answers[idx] === opt
+                              ? darkMode
+                                ? "border-amber-400 bg-amber-400/15"
+                                : "border-blue-600 bg-blue-50/70"
+                              : darkMode
+                              ? "border-slate-800 hover:bg-slate-800/60"
+                              : "border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`q_${idx}`}
+                            checked={answers[idx] === opt}
+                            onChange={() => setAnswers({ ...answers, [idx]: opt })}
+                            className="w-4 h-4 text-blue-600"
+                          />
+                          <span className="text-sm"><strong>{opt}.</strong> {q[`Option_${opt}`]}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+
+                <div className="pt-2 flex justify-end">
+                  <button disabled={submitting} onClick={submitExam} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8 py-3.5 rounded-xl shadow-md transition">
+                    {submitting ? "Submitting..." : "Submit Exam"}
+                  </button>
+                </div>
+              </div>
+
+              {/* CBT QUESTION PALETTE SIDEBAR */}
+              <div className="lg:col-span-4 lg:sticky lg:top-40">
+                <div className={`${cardBg} border rounded-2xl p-5 shadow-sm`}>
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider opacity-75">Question Palette</h4>
+                    <span className="text-xs font-bold text-emerald-600">
+                      {Object.keys(answers).length} / {activeQuestions.length} Done
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-2">
+                    {activeQuestions.map((_, idx) => {
+                      const answered = Boolean(answers[idx]);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById(`question-card-${idx}`);
+                            if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+                          }}
+                          className={`h-9 rounded-lg text-xs font-extrabold transition border ${
+                            answered
+                              ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
+                              : darkMode
+                              ? "bg-slate-800 border-slate-700 text-slate-300 hover:border-amber-400"
+                              : "bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-500"
+                          }`}
+                        >
+                          {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-4 mt-4 pt-3 border-t border-slate-200/60 text-[11px] opacity-75">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded bg-emerald-600 inline-block" /> Answered
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded border border-slate-300 bg-slate-100 inline-block" /> Unanswered
+                    </span>
                   </div>
                 </div>
-              ))}
-            </div>
-
-            <div className="mt-8 flex justify-end">
-              <button disabled={submitting} onClick={submitExam} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8 py-3.5 rounded-xl shadow-md transition">
-                {submitting ? "Submitting..." : "Submit Exam"}
-              </button>
+              </div>
             </div>
           </div>
         )}
 
-        {/* VIEW 5: RESULT + FULL ANSWER REVIEW */}
+        {/* VIEW 5: RESULT + PRINTABLE SKPS OFFICIAL SCORE CARD + ANSWER REVIEW */}
         {view === "result" && (
           <div className="max-w-3xl mx-auto space-y-6">
-            <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 text-center shadow-md">
-              <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
+            <div className={`${cardBg} border-2 border-amber-400/70 rounded-3xl p-6 sm:p-8 text-center shadow-lg relative overflow-hidden`}>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest bg-blue-950 text-amber-300 px-3 py-1 rounded-full mb-4">
+                Sunder Kiran Public School • Official Score Card
+              </div>
+              <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3">
                 <CheckCircle2 className="w-9 h-9" />
               </div>
-              <h2 className="text-2xl font-bold text-slate-900">Test Submitted!</h2>
-              <p className="text-sm text-slate-500 mt-1">
-                {studentName} ({studentClass} • {classRoll}) — Score recorded in teacher's sheet.
+              <h2 className="text-2xl font-extrabold">Test Submitted Successfully!</h2>
+              <p className="text-sm opacity-75 mt-1">
+                {studentName} ({studentClass} • {classRoll}) — {activeTest?.Test_Name}
               </p>
-              <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-100 rounded-2xl p-6 my-6 max-w-sm mx-auto">
-                <p className="text-xs uppercase tracking-wider text-indigo-600 font-bold">Your Final Score</p>
-                <p className="text-4xl font-extrabold text-indigo-700 mt-1">{lastScore.score} / {lastScore.total}</p>
+
+              <div className="bg-gradient-to-br from-blue-950 to-indigo-950 text-white border border-amber-400/40 rounded-2xl p-6 my-6 max-w-sm mx-auto shadow-md">
+                <p className="text-xs uppercase tracking-wider text-amber-300 font-bold">Your Final Score</p>
+                <p className="text-4xl font-black text-white mt-1">
+                  {lastScore.score} <span className="text-xl text-blue-200">/ {lastScore.total}</span>
+                </p>
+                <div className="flex items-center justify-center gap-4 mt-3 pt-3 border-t border-white/10 text-xs font-bold">
+                  <span className="text-emerald-300">
+                    Accuracy: {lastScore.total > 0 ? Math.round((lastScore.score / lastScore.total) * 100) : 0}%
+                  </span>
+                  <span className="text-cyan-300 inline-flex items-center gap-1">
+                    <Timer className="w-3.5 h-3.5" /> {lastScore.timeTaken}
+                  </span>
+                </div>
               </div>
-              <button onClick={() => setView("home")} className="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-8 py-3 rounded-xl transition">
-                Back to {studentClass} Dashboard
-              </button>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 print:hidden">
+                <button
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-2 bg-blue-950 hover:bg-blue-900 text-white font-bold px-6 py-3 rounded-xl transition shadow"
+                >
+                  <Printer className="w-4 h-4 text-amber-300" /> Print / Save Score Card
+                </button>
+                <button
+                  onClick={() => setView("home")}
+                  className="bg-amber-400 hover:bg-amber-300 text-blue-950 font-extrabold px-6 py-3 rounded-xl transition shadow"
+                >
+                  Back to {studentClass} Dashboard
+                </button>
+              </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
-              <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-indigo-600" /> Answer Sheet Review
+            <div className={`${cardBg} border rounded-3xl p-6 shadow-sm print:hidden`}>
+              <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+                <Trophy className="w-5 h-5 text-amber-500" /> Answer Sheet Review
               </h3>
               <div className="space-y-4">
                 {activeQuestions.map((q, idx) => {
@@ -1129,9 +1477,9 @@ export default function App() {
                   const isRight = chosen === correct;
 
                   return (
-                    <div key={idx} className={`p-4 rounded-2xl border ${isRight ? "border-emerald-200 bg-emerald-50/30" : "border-rose-200 bg-rose-50/30"}`}>
+                    <div key={idx} className={`p-4 rounded-2xl border ${isRight ? "border-emerald-400/50 bg-emerald-500/10" : "border-rose-400/50 bg-rose-500/10"}`}>
                       <div className="flex items-start justify-between gap-2 mb-2">
-                        <p className="font-bold text-slate-900 text-sm">Q{idx + 1}. {q.Question}</p>
+                        <p className="font-bold text-sm">Q{idx + 1}. {q.Question}</p>
                         {isRight ? (
                           <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Correct
@@ -1144,7 +1492,9 @@ export default function App() {
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs mt-2">
                         {["A", "B", "C", "D"].map((opt) => {
-                          let style = "bg-white border-slate-200 text-slate-600";
+                          let style = darkMode
+                            ? "bg-slate-900 border-slate-800 text-slate-300"
+                            : "bg-white border-slate-200 text-slate-600";
                           if (opt === correct) style = "bg-emerald-600 border-emerald-600 text-white font-bold";
                           else if (opt === chosen && !isRight) style = "bg-rose-600 border-rose-600 text-white font-bold";
 
@@ -1166,30 +1516,35 @@ export default function App() {
         {/* VIEW 5B: STUDENT SCORE LOOKUP ("MY RESULTS") */}
         {view === "my-scores" && (
           <div className="max-w-3xl mx-auto">
-            <button onClick={() => setView("home")} className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-indigo-600 mb-6">
+            <button
+              onClick={() => setView("home")}
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold mb-6 ${
+                darkMode ? "text-slate-300 hover:text-amber-400" : "text-slate-600 hover:text-blue-700"
+              }`}
+            >
               <ArrowLeft className="w-4 h-4" /> Back to {studentClass} Dashboard
             </button>
 
-            <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm">
+            <div className={`${cardBg} border rounded-3xl p-6 sm:p-8 shadow-sm`}>
               <div className="flex items-center gap-3 mb-2">
                 <div className="bg-amber-100 text-amber-600 p-2.5 rounded-xl">
                   <Trophy className="w-6 h-6" />
                 </div>
                 <div>
-                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900">Check My Test Results</h2>
-                  <p className="text-xs sm:text-sm text-slate-500">Enter your Roll Number to view your past scores for {studentClass}.</p>
+                  <h2 className="text-xl sm:text-2xl font-bold">Check My Test Results</h2>
+                  <p className="text-xs sm:text-sm opacity-70">Enter your Roll Number to view your past scores for {studentClass}.</p>
                 </div>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 my-6">
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <Search className="w-4 h-4 opacity-50 absolute left-3.5 top-3.5" />
                   <input
                     type="text"
                     value={lookupRoll}
                     onChange={(e) => setLookupRoll(e.target.value)}
                     placeholder="Enter your Roll Number (e.g. Roll 14)"
-                    className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+                    className={`w-full pl-10 pr-4 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-amber-400 text-sm ${inputBg}`}
                   />
                 </div>
               </div>
@@ -1197,7 +1552,7 @@ export default function App() {
               {(() => {
                 const cleanQuery = lookupRoll.trim().toLowerCase();
                 if (!cleanQuery) {
-                  return <p className="text-center text-sm text-slate-400 py-8">Type your Roll Number above to see your scorecard.</p>;
+                  return <p className="text-center text-sm opacity-50 py-8">Type your Roll Number above to see your scorecard.</p>;
                 }
                 const matches = (appData.results || []).filter(
                   (r) =>
@@ -1205,20 +1560,22 @@ export default function App() {
                     (!r.Class || r.Class === studentClass)
                 );
                 if (matches.length === 0) {
-                  return <p className="text-center text-sm text-slate-500 py-8">No test records found for Roll Number "{lookupRoll}" in {studentClass}.</p>;
+                  return <p className="text-center text-sm opacity-60 py-8">No test records found for Roll Number "{lookupRoll}" in {studentClass}.</p>;
                 }
                 return (
                   <div className="space-y-3">
                     {matches.slice().reverse().map((r, i) => (
-                      <div key={i} className="p-4 border border-slate-200 rounded-2xl flex items-center justify-between gap-4 bg-slate-50/50">
+                      <div key={i} className={`p-4 border rounded-2xl flex items-center justify-between gap-4 ${darkMode ? "border-slate-800 bg-slate-800/50" : "border-slate-200 bg-slate-50/50"}`}>
                         <div>
-                          <span className="text-xs font-bold text-indigo-600">{r.Subject}</span>
-                          <h4 className="font-bold text-slate-900">{r.Test_Name}</h4>
-                          <p className="text-xs text-slate-500 mt-0.5">{r.Student_Name} • {r.Timestamp}</p>
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded border ${getSubjectBadge(r.Subject)}`}>{r.Subject}</span>
+                          <h4 className="font-bold mt-1">{r.Test_Name}</h4>
+                          <p className="text-xs opacity-60 mt-0.5">
+                            {r.Student_Name} • {r.Timestamp} {r.Time_Taken ? `• ⏱ ${r.Time_Taken}` : ""}
+                          </p>
                         </div>
                         <div className="text-right">
-                          <span className="text-lg font-extrabold text-emerald-600">{r.Score} / {r.Total_Marks}</span>
-                          <p className="text-[11px] text-slate-400">Score</p>
+                          <span className="text-lg font-extrabold text-emerald-500">{r.Score} / {r.Total_Marks}</span>
+                          <p className="text-[11px] opacity-50">Score</p>
                         </div>
                       </div>
                     ))}
@@ -1229,13 +1586,16 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 6: ADMIN PANEL */}
+        {/* VIEW 6: COMPLETE ADMIN PANEL */}
         {view === "admin" && (
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div className="text-slate-800">
+            <div className="bg-gradient-to-r from-blue-950 to-indigo-950 text-white rounded-3xl p-6 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md border border-amber-400/50">
               <div>
-                <h2 className="text-2xl font-bold text-slate-900">Admin Control Panel</h2>
-                <p className="text-sm text-slate-500">Manage test-wise results, online tests, notes, videos, and settings.</p>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold bg-amber-400/20 text-amber-300 px-3 py-1 rounded-full mb-2">
+                  <ShieldCheck className="w-3.5 h-3.5" /> Teacher & Admin Workspace
+                </div>
+                <h2 className="text-2xl font-extrabold">Admin Control Panel</h2>
+                <p className="text-xs sm:text-sm text-blue-200 mt-0.5">Manage test-wise results, online tests, notes, PlayCircle videos, blocklist & settings.</p>
               </div>
               <button
                 onClick={() => {
@@ -1244,7 +1604,7 @@ export default function App() {
                   setSelectedResultTest(null);
                   setView(isStudentReady ? "home" : "onboarding");
                 }}
-                className="self-start text-sm font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 px-4 py-2 rounded-xl"
+                className="self-start sm:self-center text-xs sm:text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 px-4 py-2.5 rounded-xl shadow transition"
               >
                 Logout Admin
               </button>
@@ -1255,7 +1615,7 @@ export default function App() {
                 { id: "results", label: "Student Results" },
                 { id: "create-test", label: "+ Create Test" },
                 { id: "manage-tests", label: "Manage Tests" },
-                { id: "materials", label: "Notes / Videos" },
+                { id: "materials", label: "Notes / PlayCircle" },
                 { id: "blocklist", label: "Block User" },
                 { id: "settings", label: "Settings" }
               ].map((t) => (
@@ -1265,8 +1625,8 @@ export default function App() {
                     setAdminTab(t.id);
                     if (t.id === "results") setSelectedResultTest(null);
                   }}
-                  className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
-                    adminTab === t.id ? "bg-slate-900 text-white shadow-sm" : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                  className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${
+                    adminTab === t.id ? "bg-blue-950 text-amber-300 shadow-sm" : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
                   }`}
                 >
                   {t.label}
@@ -1274,7 +1634,7 @@ export default function App() {
               ))}
             </div>
 
-            {/* TAB 1: RESULTS (TEST-WISE FOLDER VIEW) */}
+            {/* TAB 1: RESULTS (TEST-WISE FOLDER VIEW WITH TIME TAKEN) */}
             {adminTab === "results" && (
               <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
                 {!selectedResultTest ? (
@@ -1364,7 +1724,7 @@ export default function App() {
 
                       const downloadSingleTestCSV = () => {
                         if (filteredResults.length === 0) return alert("No results to download for this test.");
-                        const headers = ["Timestamp", "Student_Name", "Class", "Class_Roll", "Subject", "Test_Name", "Score", "Total_Marks"];
+                        const headers = ["Timestamp", "Student_Name", "Class", "Class_Roll", "Subject", "Test_Name", "Score", "Total_Marks", "Time_Taken"];
                         const rows = [headers.join(",")];
                         filteredResults.forEach((r) => {
                           rows.push(headers.map((h) => `"${String(r[h] || "").replace(/"/g, '""')}"`).join(","));
@@ -1377,7 +1737,7 @@ export default function App() {
                       };
 
                       return (
-                        <>
+                        <div>
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-200">
                             <div>
                               <button
@@ -1410,13 +1770,14 @@ export default function App() {
                                   <th className="p-3">Date & Time</th>
                                   <th className="p-3">Student Name</th>
                                   <th className="p-3">Roll No</th>
+                                  <th className="p-3">Time Taken</th>
                                   <th className="p-3">Score</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
                                 {filteredResults.length === 0 ? (
                                   <tr>
-                                    <td colSpan="4" className="p-8 text-center text-slate-400">
+                                    <td colSpan="5" className="p-8 text-center text-slate-400">
                                       No student has submitted this test yet.
                                     </td>
                                   </tr>
@@ -1426,6 +1787,7 @@ export default function App() {
                                       <td className="p-3 text-slate-500 text-xs">{r.Timestamp}</td>
                                       <td className="p-3 font-semibold text-slate-900">{r.Student_Name}</td>
                                       <td className="p-3">{r.Class_Roll}</td>
+                                      <td className="p-3 text-xs font-semibold text-emerald-700">{r.Time_Taken || "—"}</td>
                                       <td className="p-3 font-bold text-indigo-600">{r.Score} / {r.Total_Marks}</td>
                                     </tr>
                                   ))
@@ -1433,7 +1795,7 @@ export default function App() {
                               </tbody>
                             </table>
                           </div>
-                        </>
+                        </div>
                       );
                     })()}
                   </div>
@@ -1605,7 +1967,7 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 4: MATERIALS & VIDEOS */}
+            {/* TAB 4: MATERIALS & PLAYCIRCLE VIDEOS */}
             {adminTab === "materials" && (
               <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-2xl space-y-4 shadow-sm">
                 <h3 className="font-bold text-lg">Upload Notes, Sample Paper, or PlayCircle Video</h3>
@@ -1636,7 +1998,7 @@ export default function App() {
                   type="url"
                   value={matLink}
                   onChange={(e) => setMatLink(e.target.value)}
-                  placeholder={matType === "Video" ? "PlayCircle Video Link (https://youtu.be/...)" : "Google Drive PDF Link (https://drive.google.com/...)"}
+                  placeholder={matType === "Video" ? "PlayCircle Video Link (https://...)" : "Google Drive PDF Link (https://drive.google.com/...)"}
                   className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
                 />
                 <button onClick={saveMaterial} className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-6 py-2.5 rounded-lg">
@@ -1645,7 +2007,7 @@ export default function App() {
 
                 {appData.materials.length > 0 && (
                   <div className="pt-6 border-t border-slate-200 space-y-2">
-                    <h4 className="font-bold text-sm text-slate-700 mb-2">Uploaded Materials & Videos:</h4>
+                    <h4 className="font-bold text-sm text-slate-700 mb-2">Uploaded Materials & PlayCircle Videos:</h4>
                     {appData.materials.map((m) => {
                       const isLive = m.Status === "Live";
                       return (
@@ -1771,35 +2133,35 @@ export default function App() {
       </main>
 
       {/* FOOTER */}
-      <footer className="bg-slate-900 text-slate-400 border-t border-slate-800 py-5 mt-12">
+      <footer className="bg-blue-950 text-blue-200 border-t-2 border-amber-400/80 py-5 mt-12 print:hidden">
         <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
-          <p>© {new Date().getFullYear()} <strong className="text-white">{portalTitle}</strong>. All rights reserved.</p>
-          <p>Class 6th – 10th • Notes, Video Lessons & Live Online Assessments</p>
+          <p>© {new Date().getFullYear()} <strong className="text-amber-300">{portalTitle}</strong> • Sunder Kiran Public School. All rights reserved.</p>
+          <p>Class 6th – 10th • Notes, PlayCircle Lessons & Live Online Assessments</p>
         </div>
       </footer>
 
       {/* TOP 5 LEADERBOARD MODAL */}
       {leaderboardTest && (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl">
+          <div className={`${cardBg} border rounded-3xl max-w-md w-full p-6 shadow-2xl`}>
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <Trophy className="w-5 h-5 text-amber-500" />
-                <h3 className="text-lg font-bold text-slate-900">Top 5 Leaderboard</h3>
+                <h3 className="text-lg font-bold">Top 5 Leaderboard</h3>
               </div>
-              <button onClick={() => setLeaderboardTest(null)} className="text-xs font-bold text-slate-500 hover:text-slate-800 px-2 py-1">Close</button>
+              <button onClick={() => setLeaderboardTest(null)} className="text-xs font-bold opacity-70 hover:opacity-100 px-2 py-1">Close</button>
             </div>
-            <p className="text-xs text-slate-500 mb-4">{leaderboardTest.Test_Name} ({leaderboardTest.Class || studentClass})</p>
+            <p className="text-xs opacity-70 mb-4">{leaderboardTest.Test_Name} ({leaderboardTest.Class || studentClass})</p>
 
             {(() => {
               const top5 = getTestLeaderboard(leaderboardTest);
               if (top5.length === 0) {
-                return <p className="text-center text-sm text-slate-400 py-6">No submissions yet. Be the first to top the leaderboard!</p>;
+                return <p className="text-center text-sm opacity-50 py-6">No submissions yet. Be the first to top the leaderboard!</p>;
               }
               return (
                 <div className="space-y-2.5">
                   {top5.map((entry, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div key={idx} className={`flex items-center justify-between p-3 rounded-xl border ${darkMode ? "bg-slate-800 border-slate-700" : "bg-slate-50 border-slate-200"}`}>
                       <div className="flex items-center gap-3">
                         <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold ${
                           idx === 0 ? "bg-amber-400 text-slate-950" : idx === 1 ? "bg-slate-300 text-slate-900" : idx === 2 ? "bg-amber-700 text-white" : "bg-indigo-100 text-indigo-700"
@@ -1807,11 +2169,13 @@ export default function App() {
                           #{idx + 1}
                         </span>
                         <div>
-                          <p className="text-sm font-bold text-slate-900">{entry.Student_Name}</p>
-                          <p className="text-[11px] text-slate-500">{entry.Class_Roll}</p>
+                          <p className="text-sm font-bold">{entry.Student_Name}</p>
+                          <p className="text-[11px] opacity-60">
+                            {entry.Class_Roll} {entry.Time_Taken ? `• ⏱ ${entry.Time_Taken}` : ""}
+                          </p>
                         </div>
                       </div>
-                      <span className="font-extrabold text-indigo-600 text-sm">{entry.Score} / {entry.Total_Marks}</span>
+                      <span className="font-extrabold text-amber-500 text-sm">{entry.Score} / {entry.Total_Marks}</span>
                     </div>
                   ))}
                 </div>
@@ -1824,23 +2188,23 @@ export default function App() {
       {/* ADMIN LOGIN MODAL */}
       {showPinModal && (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-slate-900">Admin Login</h3>
-            <p className="text-xs text-slate-500 mt-1 mb-4">Enter your Admin PIN to access controls.</p>
+          <div className={`${cardBg} border rounded-2xl max-w-sm w-full p-6 shadow-2xl`}>
+            <h3 className="text-lg font-bold">Admin Login</h3>
+            <p className="text-xs opacity-70 mt-1 mb-4">Enter your Admin PIN to access controls.</p>
             <input
               type="password"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAdminLogin()}
               placeholder="Enter PIN (Default: 1234)"
-              className="w-full border border-slate-300 rounded-xl px-4 py-2.5 mb-4 outline-none focus:ring-2 focus:ring-indigo-500"
+              className={`w-full border rounded-xl px-4 py-2.5 mb-4 outline-none focus:ring-2 focus:ring-amber-400 ${inputBg}`}
             />
             <div className="flex gap-2 justify-end">
-              <button onClick={() => setShowPinModal(false)} className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">Cancel</button>
+              <button onClick={() => setShowPinModal(false)} className="px-4 py-2 text-sm opacity-75 hover:opacity-100 rounded-lg">Cancel</button>
               <button
                 disabled={verifyingPin}
                 onClick={handleAdminLogin}
-                className="px-4 py-2 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg"
+                className="px-4 py-2 text-sm font-bold bg-amber-400 hover:bg-amber-300 text-blue-950 rounded-lg"
               >
                 {verifyingPin ? "Checking..." : "Login"}
               </button>
